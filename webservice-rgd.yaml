@@ -1,0 +1,61 @@
+apiVersion: kro.run/v1alpha1
+kind: ResourceGraphDefinition
+metadata:
+  name: webservice
+spec:
+  # Define the resource type the user will create
+  schema:
+    apiVersion: v1alpha1
+    kind: Webservice
+    spec:
+      name: string
+      image: string | required=true description="(Required) The container image."
+      port: integer | default=80 description="(Optional) The network port the container is listening on."
+      env:
+        secret:
+          secretRef: string | description="(Optional) A Secret name to automatically create environment variables from."
+          prefix: string | description="(Optional) A prefix for the environment variables."
+        configMap:
+          configMapRef: string | description="(Optional) A ConfigMap name to automatically create environment variables from."
+          prefix: string | description="(Optional) A prefix for the environment variables."
+  # Define the resources this API will manage.
+  resources:
+    - id: deployment
+      template:
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: ${schema.spec.name} # Use the name provided by user
+        spec:
+          selector:
+            matchLabels:
+              app: ${schema.spec.name}
+          template:
+            metadata:
+              labels:
+                app: ${schema.spec.name}
+            spec:
+              containers:
+                - name: ${schema.spec.name}
+                  image: ${schema.spec.image} # Use the image provided by user
+                  ports:
+                    - containerPort: ${schema.spec.port}
+                  envFrom:
+                    - secretRef:
+                        name: ${schema.spec.env.secret.secretRef}
+                      prefix: ${schema.spec.env.secret.prefix}
+                    - configMapRef:
+                        name: ${schema.spec.env.configMap.configMapRef}
+                      prefix: ${schema.spec.env.configMap.prefix}
+    - id: service
+      template:
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: ${schema.spec.name}-svc
+        spec:
+          selector: ${deployment.spec.selector.matchLabels} # Use the deployment selector
+          ports:
+            - protocol: TCP
+              port: ${schema.spec.port}
+              targetPort: ${schema.spec.port}

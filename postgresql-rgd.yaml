@@ -1,0 +1,104 @@
+apiVersion: kro.run/v1alpha1
+kind: ResourceGraphDefinition
+metadata:
+  name: postgresql
+spec:
+  # Define the resource type the user will create
+  schema:
+    apiVersion: v1alpha1
+    kind: PostgreSQL
+    spec:
+      name: string
+      size: string | default="S" enum="S,M,L,XL" description="(Optional) The size of the database to be created. Defaults to S"
+      database: string | default="postgres_DB" description="(Optional) The database to create. Defaults to postgres_DB"
+      secretRef: string | description="(Optional) A Secret name which includes a `username` and `password` keys."
+    # Define output values viewable in the status field
+    status:
+      host: ${service.metadata.name}.svc.cluster.local
+      port: 5432
+      database: postgres_DB
+  # Define the resources this API will manage.
+  resources:
+    - id: volume
+      template:
+        apiVersion: v1
+        kind: PersistentVolumeClaim
+        metadata:
+          name: ${schema.spec.name}-pvc
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 10Gi
+    - id: deployment
+      template:
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: ${schema.spec.name}
+          labels:
+            app: ${schema.spec.name}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels:
+              app: ${schema.spec.name}
+          template:
+            metadata:
+              labels:
+                app: ${schema.spec.name}
+            spec:
+              containers:
+                - name: postgres
+                  image: postgres:16
+                  ports:
+                    - containerPort: 5432
+                  env:
+                    - name: POSTGRES_USER
+                      valueFrom:
+                        secretKeyRef:
+                          name: ${schema.spec.secretRef}
+                          key: USERNAME
+                    - name: POSTGRES_PASSWORD
+                      valueFrom:
+                        secretKeyRef:
+                          name: ${schema.spec.secretRef}
+                          key: PASSWORD
+                    - name: POSTGRES_DB
+                      value: ${schema.spec.database}
+                  volumeMounts:
+                    - name: data
+                      mountPath: /var/lib/postgresql/data
+              volumes:
+                - name: data
+                  persistentVolumeClaim:
+                    claimName: ${schema.spec.name}-pvc
+    - id: service
+      template:
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: ${schema.spec.name}-svc
+          labels:
+            app: ${schema.spec.name}
+        spec:
+          selector:
+            app: ${schema.spec.name}
+          type: ClusterIP
+          ports:
+            - name: postgres
+              port: 5432
+              targetPort: 5432
+    - id: configmap
+      template:
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: ${schema.spec.name}-configmap
+          labels:
+            app: ${schema.spec.name}
+        data:
+          HOST: ${service.metadata.name}
+          PORT: ${string(5432)}
+          DATABASE: ${schema.spec.database}

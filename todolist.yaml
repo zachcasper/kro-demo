@@ -1,0 +1,30 @@
+# Prerequisite:
+# Create a secret using this command:
+# kubectl create secret generic postgres-creds \
+#   --from-literal=USERNAME="postgres" \
+#   --from-literal=PASSWORD="$(openssl rand -base64 32 | base64 | tr -d '\n')"
+---
+apiVersion: kro.run/v1alpha1
+kind: PostgreSQL
+metadata:
+  name: postgres
+spec:
+  name: postgres
+  size: S
+  secretRef: postgres-creds
+---
+apiVersion: kro.run/v1alpha1
+kind: Webservice
+metadata:
+  name: todolist
+spec:
+  name: todolist
+  image: ghcr.io/radius-project/samples/demo:latest
+  port: 3000
+  env:
+    secret:
+      secretRef: postgres-creds
+      prefix: 'CONNECTION_POSTGRESQL_'
+    configMap:
+      configMapRef: postgres-configmap
+      prefix: 'CONNECTION_POSTGRESQL_'

@@ -1,0 +1,73 @@
+apiVersion: kro.run/v1alpha1
+kind: ResourceGraphDefinition
+metadata:
+  name: postgresql
+spec:
+  # Define the resource type the user will create
+  schema:
+    apiVersion: v1alpha1
+    kind: PostgreSQL
+    spec:
+      name: string
+      size: string | default="S" enum="S,M,L,XL" description="(Optional) The size of the database to be created. Defaults to S"
+      database: string | default="postgres_DB" description="(Optional) The database to create. Defaults to postgres_DB"
+      secretRef: string | description="(Optional) A Secret name which includes a `username` and `password` keys."
+    # Define output values viewable in the status field
+    status:
+      # host: ${database.status.fullyQualifiedDomainName}
+      port: 5432
+      database: postgres_DB
+  # Define the resources this API will manage.
+  resources:
+    - id: resourceGroup
+      template:
+        apiVersion: resources.azure.com/v1api20200601
+        kind: ResourceGroup
+        metadata:
+          name: ${schema.spec.name}-rg
+          namespace: default
+        spec:
+          location: northcentralus
+    - id: database
+      template:
+        apiVersion: dbforpostgresql.azure.com/v1api20210601
+        kind: FlexibleServer
+        metadata:
+          name: ${schema.spec.name}-flexibleserver
+        spec:
+          location: ${resourceGroup.spec.location}
+          owner:
+            name: ${resourceGroup.metadata.name}
+          version: "13"                           # PostgreSQL major version
+          administratorLogin: postgres            # Admin username
+          administratorLoginPassword:
+              name: ${schema.spec.secretRef}
+              key: PASSWORD
+          storage:
+            storageSizeGB: 32                     # Disk size
+          sku:
+            name: Standard_B1ms                    # Burstable, 1 vCore
+            tier: Burstable
+    - id: firewallRule
+      template:
+        apiVersion: dbforpostgresql.azure.com/v1api20210601
+        kind: FlexibleServersFirewallRule
+        metadata:
+          name: ${schema.spec.name}-allow-all
+        spec:
+          owner:
+            name: ${database.metadata.name}
+          startIpAddress: 0.0.0.0
+          endIpAddress: 255.255.255.255
+    - id: configmap
+      template:
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: ${schema.spec.name}-configmap
+          labels:
+            app: ${schema.spec.name}
+        data:
+          HOST: ${database.status.fullyQualifiedDomainName}
+          PORT: ${string(5432)}
+          DATABASE: ${schema.spec.database}
