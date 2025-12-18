@@ -130,6 +130,12 @@ stringData:
 EOF
 ```
 
+You can verify the Secret values using this command:
+
+```bash
+kubectl -n azureserviceoperator-system get secret aso-controller-settings -o json | jq -r '.data | to_entries[] | "\(.key)=\(.value | @base64d)"'
+```
+
 ### Install KRO
 
 Install KRO:
